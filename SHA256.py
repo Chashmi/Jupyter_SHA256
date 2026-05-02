@@ -1,61 +1,56 @@
 import struct
 import math
 
-# Binary Conversion
-message = "hello world"
-binary_value = [format(ord(char), '08b') for char in message]
-print(binary_value)
+
+def binary_conversion(message):
+    """Convert message to binary representation."""
+    return [format(ord(char), '08b') for char in message]
 
 
-# Adding the one bit
-binary_str = ''.join(binary_value)
-binary_str_with_one = binary_str + '1'
-print(binary_str_with_one)
+def add_one_bit(binary_str):
+    """Append a single '1' bit to the binary string."""
+    return binary_str + '1'
 
 
-# Padding to 448 bits
-target_length = 448
-current_length = len(binary_str_with_one)
-zeros_to_add = target_length - current_length
-# print(zeros_to_add)
-padded_binary_str = binary_str_with_one + ('0' * zeros_to_add)
-print(padded_binary_str)
+def pad_to_448(binary_str_with_one):
+    """Pad the binary string with zeros until it reaches 448 bits."""
+    target_length = 448
+    current_length = len(binary_str_with_one)
+    zeros_to_add = target_length - current_length
+    return binary_str_with_one + ('0' * zeros_to_add)
 
 
-# Adding the 64 bit encoding
-original_length = 88
-original_length_bin = format(original_length, '064b')
-# print(original_length_bin)
-final_binary_str = padded_binary_str + original_length_bin
-print(final_binary_str)
+def add_length_encoding(padded_binary_str, original_length_bits):
+    """Append the 64-bit encoding of the original message length."""
+    original_length_bin = format(original_length_bits, '064b')
+    return padded_binary_str + original_length_bin
 
 
-# Converting the 512 bit into 16 32 bit blocks
-blocks = [final_binary_str[i:i+32] for i in range(0, 512, 32)]
-for idx, block in enumerate(blocks):
-    print(f'Message {idx:2}: {block}')
+def split_into_blocks(final_binary_str, block_size=32):
+    """Split the binary string into blocks of specified size."""
+    return [final_binary_str[i:i+block_size] for i in range(0, len(final_binary_str), block_size)]
 
 
-# Message Schedule 
 def rightrotate(x, n):
+    """Right rotate a 32-bit integer by n bits."""
     return ((x >> n) | (x << (32 - n))) & 0xFFFFFFFF
 
-# For the first 16 messages
-W = [int(b, 2) for b in blocks]
 
-# For the 48 messages remaning
-for i in range(16, 64):
-    s0 = (rightrotate(W[i-15], 7)) ^ (rightrotate(W[i-15], 18)) ^ (W[i-15] >> 3)
-    s1 = (rightrotate(W[i-2], 17)) ^ (rightrotate(W[i-2], 19)) ^ (W[i-2] >> 10)
-    new_word = (W[i-16] + s0 + W[i-7] + s1) & 0xFFFFFFFF
-    W.append(new_word)
+def create_message_schedule(blocks):
+    """Create the 64-word message schedule from 16 32-bit blocks."""
+    W = [int(b, 2) for b in blocks]
     
-for idx, word in enumerate(W):
-    print(f"W[{idx:2}] = {word:032b}")
+    for i in range(16, 64):
+        s0 = (rightrotate(W[i-15], 7)) ^ (rightrotate(W[i-15], 18)) ^ (W[i-15] >> 3)
+        s1 = (rightrotate(W[i-2], 17)) ^ (rightrotate(W[i-2], 19)) ^ (W[i-2] >> 10)
+        new_word = (W[i-16] + s0 + W[i-7] + s1) & 0xFFFFFFFF
+        W.append(new_word)
+    
+    return W
 
 
 # SHA-256 initial hash values
-H = [
+H_INITIAL = [
     0x6a09e667,
     0xbb67ae85,
     0x3c6ef372,
@@ -65,20 +60,6 @@ H = [
     0x1f83d9ab,
     0x5be0cd19
 ]
-
-# Initialize working variables
-a, b, c, d, e, f, g, h = H
-
-# Verify initialization
-print(f"a: {a:#010x}")
-print(f"b: {b:#010x}")
-print(f"c: {c:#010x}")
-print(f"d: {d:#010x}")
-print(f"e: {e:#010x}")
-print(f"f: {f:#010x}")
-print(f"g: {g:#010x}")
-print(f"h: {h:#010x}")
-
 
 # SHA-256 constants (K values)
 K = [
@@ -97,45 +78,106 @@ K = [
     0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]
 
-# Compression loop (core SHA-256 step)
-for i in range(64):
-    S1 = (rightrotate(e, 6)) ^ (rightrotate(e, 11)) ^ (rightrotate(e, 25))
-    Ch = (e & f) ^ ((~e) & g)
-    T1 = (h + S1 + Ch + K[i] + W[i]) & 0xFFFFFFFF
-    S0 = (rightrotate(a, 2)) ^ (rightrotate(a, 13)) ^ (rightrotate(a, 22))
-    Maj = (a & b) ^ (a & c) ^ (b & c)
-    T2 = (S0 + Maj) & 0xFFFFFFFF
 
-    # Update working variables
-    h = g
-    g = f
-    f = e
-    e = (d + T1) & 0xFFFFFFFF
-    d = c
-    c = b
-    b = a
-    a = (T1 + T2) & 0xFFFFFFFF
+def compress(H, W):
+    """Perform SHA-256 compression on hash values using message schedule."""
+    a, b, c, d, e, f, g, h = H
+    
+    for i in range(64):
+        S1 = (rightrotate(e, 6)) ^ (rightrotate(e, 11)) ^ (rightrotate(e, 25))
+        Ch = (e & f) ^ ((~e) & g)
+        T1 = (h + S1 + Ch + K[i] + W[i]) & 0xFFFFFFFF
+        S0 = (rightrotate(a, 2)) ^ (rightrotate(a, 13)) ^ (rightrotate(a, 22))
+        Maj = (a & b) ^ (a & c) ^ (b & c)
+        T2 = (S0 + Maj) & 0xFFFFFFFF
 
-# After loop completes, add to initial hash values:
-H[0] = (H[0] + a) & 0xFFFFFFFF
-H[1] = (H[1] + b) & 0xFFFFFFFF
-H[2] = (H[2] + c) & 0xFFFFFFFF
-H[3] = (H[3] + d) & 0xFFFFFFFF
-H[4] = (H[4] + e) & 0xFFFFFFFF
-H[5] = (H[5] + f) & 0xFFFFFFFF
-H[6] = (H[6] + g) & 0xFFFFFFFF
-H[7] = (H[7] + h) & 0xFFFFFFFF
+        h = g
+        g = f
+        f = e
+        e = (d + T1) & 0xFFFFFFFF
+        d = c
+        c = b
+        b = a
+        a = (T1 + T2) & 0xFFFFFFFF
+    
+    return [(H[i] + val) & 0xFFFFFFFF for i, val in enumerate([a, b, c, d, e, f, g, h])]
 
 
-# Final SHA-256 hash
-sha256_hash = ''.join(f'{value:08x}' for value in H)
-print(f"SHA-256 hash: {sha256_hash}")
+def sha256(message):
+    """Compute SHA-256 hash of a message string."""
+    # Convert message to binary
+    binary_value = binary_conversion(message)
+    binary_str = ''.join(binary_value)
+    
+    # Add one bit
+    binary_str_with_one = add_one_bit(binary_str)
+    
+    # Pad to 448 bits
+    padded_binary_str = pad_to_448(binary_str_with_one)
+    
+    # Add length encoding (original length in bits)
+    original_length_bits = len(message) * 8
+    final_binary_str = add_length_encoding(padded_binary_str, original_length_bits)
+    
+    # Split into 32-bit blocks
+    blocks = split_into_blocks(final_binary_str)
+    
+    # Create message schedule
+    W = create_message_schedule(blocks)
+    
+    # Compress
+    H = compress(H_INITIAL.copy(), W)
+    
+    # Generate final hash
+    return ''.join(f'{value:08x}' for value in H)
 
 
-
-# import hashlib
-
-# message = "hello world"
-# sha256_hash_lib = hashlib.sha256(message.encode()).hexdigest()
-
-# print(sha256_hash_lib)
+if __name__ == "__main__":
+    # Binary Conversion
+    message = "hello world"
+    binary_value = binary_conversion(message)
+    print(binary_value)
+    
+    # Adding the one bit
+    binary_str = ''.join(binary_value)
+    binary_str_with_one = add_one_bit(binary_str)
+    print(binary_str_with_one)
+    
+    # Padding to 448 bits
+    padded_binary_str = pad_to_448(binary_str_with_one)
+    print(padded_binary_str)
+    
+    # Adding the 64 bit encoding
+    original_length = 88
+    final_binary_str = add_length_encoding(padded_binary_str, original_length)
+    print(final_binary_str)
+    
+    # Converting the 512 bit into 16 32 bit blocks
+    blocks = split_into_blocks(final_binary_str)
+    for idx, block in enumerate(blocks):
+        print(f'Message {idx:2}: {block}')
+    
+    # Message Schedule 
+    W = create_message_schedule(blocks)
+    for idx, word in enumerate(W):
+        print(f"W[{idx:2}] = {word:032b}")
+    
+    # Initialize working variables
+    a, b, c, d, e, f, g, h = H_INITIAL
+    
+    # Verify initialization
+    print(f"a: {a:#010x}")
+    print(f"b: {b:#010x}")
+    print(f"c: {c:#010x}")
+    print(f"d: {d:#010x}")
+    print(f"e: {e:#010x}")
+    print(f"f: {f:#010x}")
+    print(f"g: {g:#010x}")
+    print(f"h: {h:#010x}")
+    
+    # Compression loop
+    H = compress(H_INITIAL.copy(), W)
+    
+    # Final SHA-256 hash
+    sha256_hash = ''.join(f'{value:08x}' for value in H)
+    print(f"SHA-256 hash: {sha256_hash}")
